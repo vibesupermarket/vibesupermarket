@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">faceswap</title>
+  <rect width="64" height="64" rx="15" fill="#191d30"/>
+  <path d="M26 14H15v13m23-13h11v13M15 37v13h11m23-13v13H38" fill="none" stroke="#a4aafc" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M25 25a6 6 0 0 1 6-6h1v24h-4a6 6 0 0 1-6-6v-2l-3-2 6-6z" fill="#90dcff"/>
+  <path d="M39 39a6 6 0 0 1-6 6h-1V21h4a6 6 0 0 1 6 6v2l3 2-6 6z" fill="#ffa5c8"/>
+</svg>

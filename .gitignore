@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+# local agent tooling state
+.claude-flow/
+.swarm/
+.taste-skill/
+agentdb.rvf
+agentdb.rvf.lock
+ruvector.db
