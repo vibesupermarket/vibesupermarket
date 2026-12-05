@@ -1,9 +1,9 @@
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import { render } from 'solid-js/web'
-import { ArrowLeft, ArrowRight, ArrowUpRight } from 'lucide-solid'
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown } from 'lucide-solid'
 import { siGithub, siX } from 'simple-icons'
 import { PocketCatalog } from './pocket-catalog'
-import { ProductPreview } from './product-preview'
+import { ProductPreview, Window } from './product-preview'
 import { products, type Product } from './products'
 import { SignalPoster } from './signal-poster'
 import './style.css'
@@ -11,7 +11,13 @@ import './style.css'
 const monogram = '/brand/vibe-supermarket-monogram.svg'
 const wordmark = '/brand/vibe-supermarket-wordmark.svg'
 
-const panels = ['The collective', ...products.map(({ name }) => name)]
+const panels = [{ name: 'The collective', logo: monogram }, ...products]
+
+const fields: { name: string; ids: Product['id'][] }[] = [
+  { name: 'AI', ids: ['psychiatrist', 'actress', 'faceswap'] },
+  { name: 'Blockchain', ids: ['racks'] },
+  { name: 'Marketing', ids: ['carnal', 'vibedropper'] },
+]
 
 function ProductLinks(props: { product: Product; active: boolean }) {
   const socials = [
@@ -45,6 +51,7 @@ function ProductLinks(props: { product: Product; active: boolean }) {
 
 function App() {
   let track!: HTMLDivElement
+  let menu!: HTMLDivElement
   const [current, setCurrent] = createSignal(0)
   const [position, setPosition] = createSignal(0)
   const [announcement, setAnnouncement] = createSignal('')
@@ -125,7 +132,7 @@ function App() {
       setPosition(index)
       if (index !== active) {
         active = index
-        setAnnouncement(`${panels[index]}, slide ${index + 1} of ${panels.length}`)
+        setAnnouncement(`${panels[index].name}, slide ${index + 1} of ${panels.length}`)
       }
     }
 
@@ -137,17 +144,21 @@ function App() {
       }
     }
 
+    // Vertical input scrolls a slide's own content first (the phone home catalog); past its edge it changes slides.
+    const canScroll = (from: EventTarget | null, direction: number) => {
+      const scroller = from instanceof Element ? from.closest('.hero-inner') : null
+      return !!scroller && (direction < 0
+        ? scroller.scrollTop > 0
+        : scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1)
+    }
+
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return
       if (event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) {
         target = undefined
         return
       }
-      const panel = event.target instanceof Element ? event.target.closest('.panel') : null
-      const canScrollVertically = panel && (event.deltaY < 0
-        ? panel.scrollTop > 0
-        : panel.scrollTop + panel.clientHeight < panel.scrollHeight - 1)
-      if (canScrollVertically) return
+      if (canScroll(event.target, event.deltaY)) return
 
       event.preventDefault()
       clearTimeout(wheelTimer)
@@ -164,6 +175,49 @@ function App() {
       }
     }
 
+    let swipe: { x: number; y: number; atTop: boolean; atEnd: boolean } | undefined
+    let contentScrolledAt = 0
+    const onContentScroll = (event: Event) => {
+      if (event.target !== track) contentScrolledAt = performance.now()
+    }
+    const onTouchStart = (event: TouchEvent) => {
+      const point = event.touches[0]
+      // Edge state is taken at touchstart, and only once the catalog has stopped moving, so the swipe (or fling)
+      // that brings it into place never also changes slides; it takes a fresh swipe after that.
+      const settled = performance.now() - contentScrolledAt > 200
+      swipe = event.touches.length === 1 ? {
+        x: point.clientX,
+        y: point.clientY,
+        atTop: settled && !canScroll(event.target, -1),
+        atEnd: settled && !canScroll(event.target, 1),
+      } : undefined
+    }
+    const onTouchEnd = (event: TouchEvent) => {
+      const start = swipe
+      swipe = undefined
+      const point = event.changedTouches[0]
+      if (!start || !point) return
+      const dx = point.clientX - start.x
+      const dy = point.clientY - start.y
+      if (Math.abs(dy) < 48 || Math.abs(dy) < Math.abs(dx) * 1.2) return
+      if (dy < 0 && start.atEnd) move(1)
+      else if (dy > 0 && start.atTop) move(-1)
+    }
+    const cancelSwipe = () => { swipe = undefined }
+
+    // Phone home: hero copy rides at half speed under the rising catalog and fades out over its second half.
+    const heroScroller = track.querySelector<HTMLElement>('.panel.hero .hero-inner')
+    const heroText = track.querySelector<HTMLElement>('.panel.hero .hero-text')
+    let heroFrame = 0
+    const onHeroScroll = () => {
+      if (heroFrame || !heroScroller || !heroText) return
+      heroFrame = requestAnimationFrame(() => {
+        heroFrame = 0
+        heroText.style.setProperty('--lift', String(heroScroller.scrollTop))
+        heroText.style.setProperty('--text-h', String(heroText.offsetHeight || 1))
+      })
+    }
+
     const clearTarget = () => { target = undefined }
     const resize = new ResizeObserver(draw)
     resize.observe(track)
@@ -171,6 +225,11 @@ function App() {
     if (hasScrollEnd) track.addEventListener('scrollend', settle)
     track.addEventListener('wheel', onWheel, { passive: false })
     track.addEventListener('pointerdown', clearTarget)
+    track.addEventListener('scroll', onContentScroll, { capture: true, passive: true })
+    heroScroller?.addEventListener('scroll', onHeroScroll, { passive: true })
+    track.addEventListener('touchstart', onTouchStart, { passive: true })
+    track.addEventListener('touchend', onTouchEnd, { passive: true })
+    track.addEventListener('touchcancel', cancelSwipe, { passive: true })
     reduced.addEventListener('change', draw)
     active = nearestSlide()
     setCurrent(active)
@@ -185,6 +244,12 @@ function App() {
       track.removeEventListener('scrollend', settle)
       track.removeEventListener('wheel', onWheel)
       track.removeEventListener('pointerdown', clearTarget)
+      track.removeEventListener('scroll', onContentScroll, { capture: true })
+      heroScroller?.removeEventListener('scroll', onHeroScroll)
+      cancelAnimationFrame(heroFrame)
+      track.removeEventListener('touchstart', onTouchStart)
+      track.removeEventListener('touchend', onTouchEnd)
+      track.removeEventListener('touchcancel', cancelSwipe)
       reduced.removeEventListener('change', draw)
     })
   })
@@ -199,24 +264,44 @@ function App() {
             <img class="brand-ink" src={monogram} alt="" width="34" height="24" />
             <img class="brand-ink nav-wordmark" src={wordmark} alt="" width="150" height="17" />
           </button>
+          <nav class="nav-links" aria-label="Main">
+            <button type="button" aria-current={current() === 0 ? 'true' : undefined} onClick={() => go(0)}>Collective</button>
+            <button type="button" popovertarget="site-menu" aria-current={current() > 0 ? 'true' : undefined}>
+              Products <ChevronDown size={14} aria-hidden="true" />
+            </button>
+          </nav>
           <div class="nav-actions">
             <span class="slide-counter" aria-hidden="true">{String(current() + 1).padStart(2, '0')} / {String(panels.length).padStart(2, '0')}</span>
-            <button class="nav-products" type="button" onClick={() => go(1)}>Products <ArrowRight size={14} aria-hidden="true" /></button>
+            <button class="nav-products" type="button" onClick={() => go(1)}>Explore <ArrowRight size={14} aria-hidden="true" /></button>
+            <button class="nav-menu" type="button" popovertarget="site-menu" aria-label="Open menu"><i /><i /></button>
           </div>
         </div>
       </header>
+      <div class="site-menu" id="site-menu" popover ref={menu}>
+        <For each={panels}>{(panel, index) =>
+          <button type="button" aria-current={current() === index() ? 'true' : undefined}
+            onClick={() => { menu.hidePopover(); go(index()) }}>
+            <img class={index() === 0 ? 'brand-ink' : undefined} src={panel.logo} alt="" width="26" height="26" />
+            {panel.name}
+          </button>
+        }</For>
+      </div>
 
       <nav class="deck-controls" aria-label="Slide navigation">
         <div class="wrap controls-inner">
           <button type="button" class="step" aria-label="Previous slide" aria-controls="slides"
             aria-disabled={current() === 0} onClick={() => move(-1)}><ArrowLeft size={19} aria-hidden="true" /></button>
-          <div class="markers">
-            <For each={panels}>{(name, index) =>
-              <button type="button" class="marker" aria-label={`Go to ${name}`}
+          <span class="dock-divider" aria-hidden="true" />
+          <div class="markers" style={{ '--count': panels.length }}>
+            <For each={panels}>{(panel, index) =>
+              <button type="button" class="marker" data-name={panel.name} aria-label={`Go to ${panel.name}`}
                 aria-current={current() === index() ? 'true' : undefined}
-                aria-controls={`panel-${index()}`} onClick={() => go(index())}><span /></button>
+                aria-controls={`panel-${index()}`} onClick={() => go(index())}>
+                <img class={index() === 0 ? 'brand-ink' : 'product-logo'} src={panel.logo} alt="" width="44" height="44" />
+              </button>
             }</For>
           </div>
+          <span class="dock-divider" aria-hidden="true" />
           <button type="button" class="step" aria-label="Next slide" aria-controls="slides"
             aria-disabled={current() === panels.length - 1} onClick={() => move(1)}><ArrowRight size={19} aria-hidden="true" /></button>
         </div>
@@ -225,6 +310,7 @@ function App() {
       <div class="track" id="slides" ref={track} tabindex="0" role="region"
         aria-roledescription="slideshow" aria-label="The collective and its products">
         <section class="panel hero" id="panel-0" role="group" aria-roledescription="slide"
+          data-active={current() === 0 ? '' : undefined}
           aria-label={`The collective, 1 of ${panels.length}`} data-enter>
           <div class="wrap hero-inner">
             <div class="panel-content intro-content">
@@ -238,13 +324,37 @@ function App() {
                   Explore products <ArrowRight size={18} aria-hidden="true" />
                 </button>
               </div>
-              <div class="intro-index"><PocketCatalog /></div>
+              <div class="product-preview intro-preview" data-visual>
+                <Window title="vibe supermarket" screen="Catalog">
+                  <div class="intro-app">
+                    <div class="intro-index"><PocketCatalog /></div>
+                    <div class="field-grid">
+                      <For each={fields}>{(field) =>
+                        <div class="field">
+                          <span class="preview-kicker">{field.name}</span>
+                          <For each={field.ids}>{(id) => {
+                            const index = products.findIndex((product) => product.id === id)
+                            const product = products[index]
+                            return (
+                              <button type="button" class="field-item" tabindex={current() === 0 ? 0 : -1} onClick={() => go(index + 1)}>
+                                <img src={product.logo} alt="" width="40" height="40" />
+                                <span><strong>{product.name}</strong><small>{product.tagline}</small></span>
+                              </button>
+                            )
+                          }}</For>
+                        </div>
+                      }</For>
+                    </div>
+                  </div>
+                </Window>
+              </div>
             </div>
           </div>
         </section>
 
         <For each={products}>{(product, index) =>
           <section class="panel product" id={`panel-${index() + 1}`} role="group" aria-roledescription="slide"
+            data-active={current() === index() + 1 ? '' : undefined}
             aria-label={`${product.name}, ${index() + 2} of ${panels.length}`}>
             <div class="wrap hero-inner">
               <div class="panel-content product-layout">

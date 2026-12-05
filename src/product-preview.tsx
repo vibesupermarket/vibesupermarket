@@ -2,7 +2,7 @@ import { For, Match, Switch, type ParentProps } from 'solid-js'
 import { AudioLines, Check, ChevronRight, CircleDot, Clapperboard, FileCode2, Mail, Megaphone, Play } from 'lucide-solid'
 import type { Product } from './products'
 
-function Window(props: ParentProps<{ title: string; screen: string; concept?: boolean; class?: string }>) {
+export function Window(props: ParentProps<{ title: string; screen: string; concept?: boolean; class?: string }>) {
   return (
     <div class={`app-frame ${props.class ?? ''}`}>
       <div class="app-bar">

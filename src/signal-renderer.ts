@@ -126,11 +126,13 @@ function paintScene(context: CanvasRenderingContext2D, image: ImageData, sceneIn
   const opacity = lattice ? (dark ? 166 : 138) : (dark ? 235 : 178)
   data.fill(0)
 
-  for (let row = Math.floor(height * .25); row < height; row++) {
+  for (let row = 0; row < height; row++) {
     const y = row / height
-    for (let col = Math.floor(width * .24); col < width; col++) {
+    for (let col = 0; col < width; col++) {
       const x = col / width
+      // Skip by the fade mask itself; fixed row/col bounds cut the patterns off with hard edges.
       const edge = Math.min(1, Math.max(0, (x * .74 + y * .5 - .56) * 2.6))
+      if (edge === 0) continue
       const grain = hash(col, row)
       const brightness = Math.min(1, Math.max(0, scene(x, y, time) + (grain - .75) * .16))
       const coverage = lattice ? edge * edge * (brightness * .85 + .1) : brightness * edge
